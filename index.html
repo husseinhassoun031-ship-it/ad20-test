@@ -29,17 +29,28 @@ async function pid(p){const [n,fn,unit]=PIDS[p],m=await req(obd(2,1,p),new RegEx
 const el=$(p==12?'rpm':'p'+p);if(!m){el.textContent='–';delete val[p];return}
 val[p]=+fn(parseInt(m[1],16));el.textContent=fn(parseInt(m[1],16))+unit;if(rows.length<20000)rows.push(new Date().toISOString()+','+p+','+val[p])}
 const key=()=>'pic-'+(vin||'manual');
-function showPic(){let d=null;try{d=localStorage.getItem(key())}catch(e){}$('pic').hidden=!d;if(d)$('pic').src=d;}
+function showPic(){let d=null;try{d=localStorage.getItem(key())}catch(e){}$('pic').hidden=!d;if(d)$('pic').src=d;const m=$('picmsg');if(m){let c='';try{c=localStorage.getItem('src-'+vin)||''}catch(e){}m.textContent=c}}
 async function readVin(){const m=await req(frame([0x60,0x11,1,2],3),/60120102(.{34})/);if(!m)return;
 const v=m[1].match(/../g).map(x=>String.fromCharCode(parseInt(x,16))).join('');if(/^[A-HJ-NPR-Z0-9]{17}$/.test(v)){vin=v;$('vin').textContent='VIN '+v;showPic();getRender()}}
 const store=(k,v)=>{try{if(v!==undefined)localStorage.setItem(k,v);return localStorage.getItem(k)}catch(e){return null}};
-async function getRender(){const k=store('cikey'),v=vin;if(!v||!k||store('pic-'+v))return;const H={headers:{Authorization:'Bearer '+k}},say=t=>$('picmsg').textContent=t;
+async function fromService(v,k){const H={headers:{Authorization:'Bearer '+k}},say=t=>$('picmsg').textContent=t;
 try{say('Getting picture…');let r=await fetch('https://carimage.dev/api/v1/vin/'+v,H);if(!r.ok)return say('VIN lookup failed: '+r.status);
 const p=(await r.json()).vehicle?.image_path;if(!p)return say('This car is not in the picture catalog');
 r=await fetch(new URL(p,'https://carimage.dev'),H);if(!r.ok)return say('Picture failed: '+r.status);
 const b=await r.blob();if(!b.type.startsWith('image/'))return say('The service did not return a picture');
-const f=new FileReader();f.onload=()=>{store('pic-'+v,f.result);if(v===vin){$('pic').src=f.result;$('pic').hidden=false}say('')};f.readAsDataURL(b)}
+await savePic(v,b,'');return true}
 catch(e){say('Could not reach the picture service from this page')}}
+function savePic(v,blob,credit){return new Promise(done=>{const f=new FileReader();f.onload=()=>{store('pic-'+v,f.result);store('src-'+v,credit);if(v===vin){$('pic').src=f.result;$('pic').hidden=false;$('picmsg').textContent=credit}done()};f.readAsDataURL(blob)})}
+async function fromWiki(v){const say=t=>$('picmsg').textContent=t;try{say('Looking for a photo…');
+const c=(await(await fetch('https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/'+v+'?format=json')).json()).Results[0];
+if(!c.Make||!c.Model)return say('Could not identify this car. Choose a picture yourself.');
+const q=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrsearch:c.Make+' '+c.Model,gsrlimit:1,prop:'pageimages|info',inprop:'url',piprop:'thumbnail',pithumbsize:900});
+const p=Object.values((await(await fetch('https://en.wikipedia.org/w/api.php?'+q)).json()).query?.pages||{})[0];
+if(!p?.thumbnail)return say('No photo found for '+c.Make+' '+c.Model);
+const b=await(await fetch(p.thumbnail.source)).blob();if(!b.type.startsWith('image/'))return say('No photo found');
+await savePic(v,b,c.ModelYear+' '+c.Make+' '+c.Model+'. Photo via Wikipedia: '+p.fullurl)}catch(e){say('Could not download a photo. Check your internet.')}}
+let busy=false;async function getRender(){const v=vin,k=store('cikey');if(!v||busy||store('pic-'+v))return;busy=true;
+if(!(k&&await fromService(v,k)===true))await fromWiki(v);busy=false}
 $('setkey').onclick=()=>{const k=prompt('Paste your Car Image API key. It stays on this phone.');if(k){store('cikey',k.trim());getRender()}};
 $('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,900/i.width);c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);
 const d=c.toDataURL('image/webp',.85);$('pic').src=d;$('pic').hidden=false;try{localStorage.setItem(key(),d)}catch(e){$('status').textContent='Picture shown but could not be saved'}URL.revokeObjectURL(i.src)};i.src=URL.createObjectURL(f)};
