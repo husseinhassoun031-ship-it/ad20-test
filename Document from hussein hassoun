@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AD20 test</title>
+<style>body{font:18px system-ui;background:#0c232c;color:#eef4ef;text-align:center;padding:20px}b{display:block;font-size:64px;color:#ffa62b}button{font:inherit;padding:14px 28px}pre{text-align:left;font-size:12px;white-space:pre-wrap;word-break:break-all}</style>
+<button id="go">Connect to AD20</button><p>RPM<b id="rpm">-</b></p><p>Coolant °C<b id="temp">-</b></p><pre id="log"></pre>
+<script>
+const INIT=["aa020360020182e0", "aa030360020181e2", "aa050360020185e0", "aa060360020184e2", "aa080360020185ed", "aa090360020184ed", "aa0b0360020185ee", "aa0c0360020184e8", "aa0f0360020185ea", "aa100360020184f4", "aa120360020185f7", "aa130360020184f7", "aa142860010c0e001300020007a120100311021218daf100000000ff01000600000500020400c803005007008e", "aa150f60090d8818db33f10201000000000000f4", "aa160f60090d8818db33f10201000000000000f7", "aa1718600104080d098818db33f102010000000000000bffff0a0320ce", "aa180460010107017a", "aa190f600103140815300000000000000013015f", "aa1a0f600103100311021218daf1100000000046", "aa1b0f60090d8818db33f10201000000000000fa"],U=n=>`6e40000${n}-b5a3-f393-e0a9-e50e24dcca9e`;
+const $=id=>document.getElementById(id),log=s=>$('log').textContent=(s+'\n'+$('log').textContent).slice(0,1500);
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),hex=a=>[...a].map(b=>b.toString(16).padStart(2,'0')).join('');
+let tx,buf='',seq=64;
+async function send(a){for(let i=0;i<a.length;i+=20)await tx.writeValueWithoutResponse(new Uint8Array(a.slice(i,i+20)))}
+function ask(pid){const f=[0xaa,seq=(seq+1)&255,15,0x60,9,13,0x88,0x18,0xdb,0x33,0xf1,2,1,pid,0,0,0,0,0];f.push(f.slice(1).reduce((x,y)=>x^y));return send(f)}
+function read(e){buf=(buf+hex(new Uint8Array(e.target.value.buffer))).slice(-400);
+let m=buf.match(/18daf110..410c(....)/);if(m){$('rpm').textContent=Math.round(parseInt(m[1],16)/4);buf=buf.replace(m[0],'')}
+m=buf.match(/18daf110..4105(..)/);if(m){$('temp').textContent=parseInt(m[1],16)-40;buf=buf.replace(m[0],'')}}
+$('go').onclick=async()=>{try{
+const d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[U(1)]});
+const s=await(await d.gatt.connect()).getPrimaryService(U(1));
+const rx=await s.getCharacteristic(U(3));tx=await s.getCharacteristic(U(4));
+rx.addEventListener('characteristicvaluechanged',read);await rx.startNotifications();
+log('Connected, setting up');
+for(const h of INIT){await send(h.match(/../g).map(x=>parseInt(x,16)));await wait(400)}
+log('Reading');
+while(d.gatt.connected){await ask(12);await wait(300);await ask(5);await wait(300);log(buf.slice(-80))}
+log('Disconnected')}catch(e){log('Error: '+e.message)}};
+</script>
